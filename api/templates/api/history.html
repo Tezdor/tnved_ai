@@ -11,6 +11,7 @@
     </p>
 
     <h2> История запросов</h2>
+    <div id="historyCsrf" hidden>{% csrf_token %}</div>
 
     <div id="historyContainer">
         <p>Загрузка...</p>
@@ -22,5 +23,5 @@
 
 
 {% block scripts %}
-<script type="module" src="{% static 'api/js/history.js' %}?v=3"></script>
+<script type="module" src="{% static 'api/js/history.js' %}?v=5"></script>
 {% endblock %}

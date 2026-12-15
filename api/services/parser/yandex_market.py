@@ -1,4 +1,31 @@
-from .playwright_utils import get_page, close_page
+from urllib.parse import urlsplit, urlunsplit
+
+from playwright.sync_api import Error as PlaywrightError
+
+from .playwright_utils import MarketplaceAccessDenied, get_page, close_page
+from .marketplace_code import extract_marketplace_code, is_tnved_label
+
+
+def is_verification_page(page, title):
+    path = urlsplit(page.url).path.casefold()
+    title = " ".join(title.casefold().split())
+    return (
+        path.split("/")[1:2] == ["showcaptcha"]
+        or title.rstrip("?! .") == "вы не робот"
+        or "доступ к сервису временно запрещён" in title
+    )
+
+
+def read_specifications(page):
+    return dict(page.locator('[data-zone-name="spec"] label, dl dt').evaluate_all("""
+        rows => rows.flatMap(row => {
+            if (row.tagName === "DT" && row.nextElementSibling?.tagName === "DD") {
+                return [[row.innerText.trim(), row.nextElementSibling.innerText.trim()]];
+            }
+            const spans = row.querySelectorAll("span");
+            return spans.length < 2 ? [] : [[spans[0].innerText.trim(), spans[1].innerText.trim()]];
+        }).filter(([name, value]) => name && value)
+    """))
 
 
 def parse_yandex_market(url):
@@ -7,7 +34,7 @@ def parse_yandex_market(url):
     print("YANDEX MARKET PARSER")
     print("=" * 40)
 
-    p, browser, page = get_page(url)
+    p, browser, page = get_page(url, check_access=True)
 
     try:
 
@@ -21,6 +48,8 @@ def parse_yandex_market(url):
         # =====================================================
 
         title = page.title()
+        if is_verification_page(page, title):
+            raise MarketplaceAccessDenied()
 
         # =====================================================
         # КАРТИНКА
@@ -84,28 +113,20 @@ def parse_yandex_market(url):
         # ХАРАКТЕРИСТИКИ
         # =====================================================
 
-        specifications = {}
-
-        rows = page.locator(
-            '[data-zone-name="spec"] label'
-        )
-
-        for i in range(rows.count()):
-
-            row = rows.nth(i)
-
-            spans = row.locator("span")
-
-            if spans.count() < 2:
-                continue
-
-            key = spans.nth(0).inner_text().strip()
-
-            value = spans.nth(1).inner_text().strip()
-
-            if key and value:
-
-                specifications[key] = value
+        specifications = read_specifications(page)
+        tnved = extract_marketplace_code("yandex_market", specifications.items())
+        card = urlsplit(page.url)
+        path = card.path.rstrip("/")
+        if tnved is None and path.startswith("/card/") and path.rsplit("/", 1)[-1].isdigit():
+            spec_url = urlunsplit(card._replace(path=path + "/spec", fragment=""))
+            try:
+                response = page.goto(spec_url, wait_until="domcontentloaded", timeout=15000)
+            except PlaywrightError:
+                response = None
+            if response and response.ok and not is_verification_page(page, page.title()):
+                details = read_specifications(page)
+                tnved = extract_marketplace_code("yandex_market", details.items())
+                specifications.update(details)
 
         print(
             "TITLE:",
@@ -124,8 +145,9 @@ def parse_yandex_market(url):
 
         return {
             "title": title,
-            "specifications": specifications,
-            "image_url": image_url
+            "specifications": {key: value for key, value in specifications.items() if not is_tnved_label(key)},
+            "image_url": image_url,
+            "marketplace_tnved": tnved,
         }
 
     finally:

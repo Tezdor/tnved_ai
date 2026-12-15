@@ -5,6 +5,7 @@ import uuid
 
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
+from openai import OpenAIError
 
 from ..models import ProductRequest
 
@@ -23,6 +24,9 @@ from ..services.analysis.pipeline import (
     release_analysis,
     run_and_save_analysis,
 )
+from ..services.garment_details import add_weight_question
+from ..services.bearing_details import add_bearing_questions
+from ..services.parser.marketplace_code import marketplace_code, parse_yandex_characteristics_text
 
 @api_view(['POST'])
 def generate_questions_view(request):
@@ -63,6 +67,13 @@ def generate_questions_view(request):
         'description',
         ''
     ).strip()
+    imported_yandex_text = request.data.get("marketplace_text_import") == "yandex_market"
+    if imported_yandex_text:
+        description, marketplace_tnved = parse_yandex_characteristics_text(description)
+    else:
+        marketplace_tnved = marketplace_code(
+            request.data.get("marketplace_source"), request.data.get("marketplace_code")
+        )
 
     image_files = request.FILES.getlist('image')
 
@@ -119,7 +130,8 @@ def generate_questions_view(request):
         product_request = ProductRequest.objects.create(
             user=request.user if request.user.is_authenticated else None,
             description=description,
-            image_url=image_url if image_url else None
+            image_url=image_url if image_url else None,
+            marketplace_tnved=marketplace_tnved,
         )
 
         if not request.user.is_authenticated:
@@ -245,17 +257,22 @@ def generate_questions_view(request):
 
         else:
 
-            result = {
-                "questions":
-                    generate_questions(
-                        description
-                    )
-            }
+            try:
+                result = {"questions": generate_questions(description)}
+            except OpenAIError:
+                if not (add_weight_question([], description) or add_bearing_questions([], description)):
+                    raise
+                result = {"questions": []}
+
+        questions = add_weight_question(result.get("questions"), description)
+        result["questions"] = add_bearing_questions(questions, description, result)
 
         if image_warning:
             result["image_warning"] = image_warning
 
         result["request_id"] = product_request.id
+        if imported_yandex_text:
+            result["description"] = description
 
         result["preview"] = (
             product_request.image.url
@@ -377,18 +394,24 @@ def analyze_product_view(request):
         available_requests = available_product_requests(request)
 
         try:
-            claimed_request_id = claim_analysis(
+            claimed_request_id, data, day = claim_analysis(
                 available_requests, request_id, run_id, data
             )
+        except ValueError as error:
+            return Response({"error": str(error)}, status=400)
+        except AnalysisNotFound as error:
+            return Response({"error": str(error)}, status=404)
+        except AnalysisConflict as error:
+            return Response({"error": str(error)}, status=409)
+
+        try:
             (
                 openai_result,
                 deepseek_result,
                 gigachat_result,
                 yandex_result,
                 final_result,
-            ) = run_and_save_analysis(data, claimed_request_id, run_id)
-        except AnalysisNotFound as error:
-            return Response({"error": str(error)}, status=404)
+            ) = run_and_save_analysis(data, claimed_request_id, run_id, day)
         except AnalysisConflict as error:
             return Response({"error": str(error)}, status=409)
 
@@ -430,7 +453,10 @@ def analyze_product_view(request):
                 yandex_result,
 
             "final":
-                final_result
+                final_result,
+
+            "marketplace_tnved":
+                ProductRequest.objects.values_list("marketplace_tnved", flat=True).get(pk=claimed_request_id)
 
         })
 

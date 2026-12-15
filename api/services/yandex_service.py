@@ -1,10 +1,20 @@
-import os
 import json
+import os
+import time
+from pathlib import Path
+
 import requests
 
+from .catalog_search import add_catalog_choices
 from .llm.json_utils import clean_json
 
-from pathlib import Path
+
+def _post_with_retry(url, **kwargs):
+    try:
+        return requests.post(url, timeout=22, **kwargs)
+    except requests.exceptions.Timeout:
+        time.sleep(2)
+    return requests.post(url, timeout=22, **kwargs)
 
 
 def ask_yandex_gpt(product_data):
@@ -13,8 +23,9 @@ def ask_yandex_gpt(product_data):
     prompt = prompt_path.read_text(encoding="utf-8").format(
         product_data_json=json.dumps(product_data, ensure_ascii=False)
     )
+    prompt = add_catalog_choices(prompt, product_data)
 
-    response = requests.post(
+    response = _post_with_retry(
         "https://llm.api.cloud.yandex.net/foundationModels/v1/completion",
 
         headers={

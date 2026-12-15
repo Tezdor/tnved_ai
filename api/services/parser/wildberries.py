@@ -1,4 +1,13 @@
+import re
+
 from .wb_api import WildberriesAPI
+from .marketplace_code import extract_marketplace_code, is_tnved_label, marketplace_code
+
+
+_INLINE_TNVED = re.compile(
+    r"\b(?:код\s+)?тн\s*вэд(?:\s+еаэс)?\s*[:№]?\s*(\d(?:[ \u00a0]*\d){9})(?![ \u00a0]*\d)",
+    re.IGNORECASE,
+)
 
 
 def parse_wildberries(url):
@@ -8,15 +17,15 @@ def parse_wildberries(url):
     print("=" * 50)
 
     # Получаем основные данные товара
-    data = WildberriesAPI.get_card(url)
+    data, card_host = WildberriesAPI.get_card(url)
 
-    nm_id = data.get("nm_id")
+    nm_id = data.get("nm_id") or WildberriesAPI.extract_nm_id(url)
 
     # Получаем detail
     detail_data = WildberriesAPI.get_detail(nm_id)
 
     # Ищем реально существующий image host
-    test_image = WildberriesAPI.test_image_hosts(nm_id)
+    test_image = WildberriesAPI.test_image_hosts(nm_id, preferred_host=card_host)
 
     print(
         "TEST IMAGE RESULT:",
@@ -30,6 +39,20 @@ def parse_wildberries(url):
         nm_id,
         test_image
     )
+
+    options = [option for option in (data.get("options") or []) if isinstance(option, dict)]
+    tnved = extract_marketplace_code(
+        "wildberries", ((option.get("name"), option.get("value")) for option in options),
+    )
+    if tnved is None:
+        texts = [option.get("value") for option in options] + [data.get("description")]
+        codes = {
+            re.sub(r"\s", "", match.group(1))
+            for value in texts if isinstance(value, str)
+            for match in _INLINE_TNVED.finditer(value)
+        }
+        if len(codes) == 1:
+            tnved = marketplace_code("wildberries", codes.pop())
 
     return {
 
@@ -46,13 +69,18 @@ def parse_wildberries(url):
             data.get("vendor_code"),
 
         "options":
-            data.get("options", []),
+            [
+                {**option, "value": _INLINE_TNVED.sub("", option["value"]).strip()}
+                if isinstance(option.get("value"), str) else option
+                for option in options if not is_tnved_label(option.get("name"))
+            ],
 
         "compositions":
             data.get("compositions", []),
 
         "image_url":
             image_url,
+        "marketplace_tnved": tnved,
     }
 
 

@@ -1,4 +1,4 @@
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
+from reportlab.platypus import CondPageBreak, SimpleDocTemplate, Paragraph, Spacer
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
@@ -170,6 +170,7 @@ def generate_pdf(results):
         str(name) for name in (final.get("supported_by") or [])
     )
 
+    elements.append(CondPageBreak(90))
     elements.append(Spacer(1, 30))
 
     elements.append(
@@ -184,13 +185,7 @@ def generate_pdf(results):
     final_fields = [
         ("Код ТН ВЭД", final.get("recommended_code")),
         ("Уверенность, %", final.get("confidence")),
-        ("НДС", final.get("vat")),
-        ("Импортная пошлина", final.get("duty")),
         ("Поддерживается моделями", supported_by),
-        (
-            "Обоснование НДС и пошлины",
-            final.get("customs_reasoning")
-        ),
         ("Обоснование решения", final.get("reasoning")),
     ]
 

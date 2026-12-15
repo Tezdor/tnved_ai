@@ -1,6 +1,6 @@
 import {initImageUpload, initPasteImage} from "./images.js";
 import {initMarketplace} from "./marketplaces.js";
-import {generateQuestions, resumePendingQuestions} from "./questions.js";
+import {generateQuestions, initYandexImport, resumePendingQuestions} from "./questions.js";
 import {submitAnswers} from "./answers.js";
 import { resumePendingAnalysis } from "./ai.js";
 
@@ -16,6 +16,7 @@ document.addEventListener(
 
 
         initMarketplace();
+        initYandexImport();
         Promise.resolve(resumePendingAnalysis()).then(() => {
             if (!document.getElementById("resultsHistory")?.childElementCount) {
                 return resumePendingQuestions();

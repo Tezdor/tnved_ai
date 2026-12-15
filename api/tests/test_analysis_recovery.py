@@ -1,7 +1,7 @@
 import uuid
 
 from contextlib import ExitStack
-from datetime import timedelta
+from datetime import date, timedelta
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
@@ -27,7 +27,7 @@ class AnalysisRecoveryTests(TestCase):
         self.addCleanup(self.patches.close)
 
         model_result = {
-            "tnved_code": "1234567890",
+            "tnved_code": "0101 21 000 0",
             "title": "Тест",
             "confidence": 80,
             "reasoning": "Тестовое обоснование"
@@ -50,7 +50,7 @@ class AnalysisRecoveryTests(TestCase):
             self.model_mocks.append(mocked)
 
         self.final_data = {
-            "recommended_code": "1234567890",
+            "recommended_code": "0101210000",
             "confidence": 80,
             "supported_by": ["openai"],
             "reasoning": "Тестовый итог"
@@ -63,12 +63,13 @@ class AnalysisRecoveryTests(TestCase):
             )
         )
 
-    def analyze(self):
+    def analyze(self, classification_date="2026-12-10", description="Живая чистопородная племенная лошадь"):
         request = self.factory.post(
             "/api/analyze-product/",
             {
                 "request_id": self.product.id,
-                "description": "Тестовый товар",
+                **({"classification_date": classification_date} if classification_date is not None else {}),
+                "description": description,
                 "answers": [],
                 "vision_data": None
             },
@@ -89,6 +90,9 @@ class AnalysisRecoveryTests(TestCase):
         response = self.analyze()
 
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["final"]["recommended_code"], "0101210000")
+        self.assertEqual(response.data["final"]["classification_date"], "2026-12-10")
+        self.assertEqual(response.data["openai"]["tnved_code"], "0101210000")
         self.assertEqual(self.product.results.count(), 4)
         self.assertTrue(
             FinalResult.objects.filter(request=self.product).exists()
@@ -98,6 +102,81 @@ class AnalysisRecoveryTests(TestCase):
         self.assertFalse(self.product.analysis_in_progress)
         self.assertIsNone(self.product.analysis_started_at)
         self.assertIsNone(self.product.analysis_run_id)
+
+    def test_catalog_filters_candidates_and_final_choice(self):
+        codes = ("1234567890", "8112924100", "0101", "0101 21 000 0")
+        for mocked, code in zip(self.model_mocks, codes):
+            mocked.side_effect = None
+            mocked.return_value = {"tnved_code": code, "confidence": 80}
+        self.final_data["recommended_code"] = "8112924100"
+
+        response = self.analyze()
+
+        self.assertEqual(response.status_code, 200)
+        for result in self.final_mock.call_args.args[:3]:
+            self.assertEqual(result["tnved_code"], "-")
+        self.assertEqual(response.data["yandex"]["tnved_code"], "0101210000")
+        self.assertEqual(self.product.final.recommended_code, "Уточнить")
+        self.assertEqual(self.product.results.filter(tnved_code="-").count(), 3)
+
+    def test_code_valid_on_last_day_before_exclusion(self):
+        for mocked in self.model_mocks:
+            mocked.side_effect = None
+            mocked.return_value = {"tnved_code": "8112 92 410 0", "confidence": 80}
+        self.final_data["recommended_code"] = "8112924100"
+
+        response = self.analyze("2026-10-07", "Ниобий (колумбий) необработанный")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["final"]["recommended_code"], "8112924100")
+
+    def test_existing_code_outside_product_shortlist_is_rejected(self):
+        codes = ("6109100000", "6109100000", "6109100000", "0101210000")
+        for mocked, code in zip(self.model_mocks, codes):
+            mocked.side_effect = None
+            mocked.return_value = {"tnved_code": code, "confidence": 80}
+
+        response = self.analyze()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("списке кандидатов", response.data["openai"]["reasoning"])
+        self.assertEqual(response.data["openai"]["tnved_code"], "-")
+        self.assertEqual(response.data["final"]["recommended_code"], "0101210000")
+
+    def test_no_active_candidate_skips_final_model(self):
+        for mocked in self.model_mocks:
+            mocked.side_effect = None
+            mocked.return_value = {"tnved_code": "8112924100", "confidence": 80}
+
+        response = self.analyze("2026-10-08")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["final"]["recommended_code"], "Уточнить")
+        self.final_mock.assert_not_called()
+
+    def test_sweater_without_weight_does_not_get_a_code(self):
+        response = self.analyze(description="Мужской вязаный свитер, 100% овечья шерсть.")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["final"]["recommended_code"], "Уточнить")
+        self.assertIn("600 г", response.data["final"]["reasoning"])
+        for mocked in self.model_mocks:
+            mocked.assert_not_called()
+
+    def test_analysis_uses_current_date_when_date_is_omitted(self):
+        with patch("api.services.analysis.catalog.timezone.localdate", return_value=date(2026, 12, 15)):
+            response = self.analyze(classification_date=None)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["final"]["classification_date"], "2026-12-15")
+        self.assertEqual(self.product.final.recommended_code, "0101210000")
+
+    def test_date_beyond_catalog_coverage_is_rejected(self):
+        response = self.analyze("2026-12-16")
+
+        self.assertEqual(response.status_code, 400)
+        for mocked in self.model_mocks:
+            mocked.assert_not_called()
 
     def test_active_analysis_is_rejected(self):
         self.lock(minutes=1)

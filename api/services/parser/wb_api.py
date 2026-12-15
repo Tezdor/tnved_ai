@@ -74,7 +74,7 @@ class WildberriesAPI:
 
             if r.status_code == 200:
                 print("FOUND:", host)
-                return r.json()
+                return r.json(), host
 
         except Exception:
             pass
@@ -171,7 +171,7 @@ class WildberriesAPI:
         return None
 
     @classmethod
-    def test_image_hosts(cls, nm_id):
+    def test_image_hosts(cls, nm_id, preferred_host=None):
         vol = nm_id // 100000
         part = nm_id // 1000
 
@@ -180,7 +180,11 @@ class WildberriesAPI:
         print("VOL:", vol)
         print("PART:", part)
 
-        for host in cls.HOSTS:
+        hosts = cls.HOSTS
+        if preferred_host:
+            hosts = [preferred_host, *(host for host in hosts if host != preferred_host)]
+
+        for host in hosts:
 
             image_url = (
                 f"{host}/"

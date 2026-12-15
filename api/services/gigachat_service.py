@@ -5,6 +5,7 @@ import re
 from gigachat import GigaChat
 
 from pathlib import Path
+from .catalog_search import add_catalog_choices
 
 
 def extract_gigachat_json(text):
@@ -292,6 +293,7 @@ def ask_gigachat(product_data):
             product_data, ensure_ascii=False, indent=2
         )
     )
+    prompt = add_catalog_choices(prompt, product_data)
 
     credentials = os.getenv(
         "GIGACHAT_AUTH_KEY"
@@ -308,6 +310,7 @@ def ask_gigachat(product_data):
             "title": "GigaChat недоступен",
             "confidence": 0,
             "reasoning": "Не задан GIGACHAT_AUTH_KEY",
+            "_unavailable": True,
             "vat": "-",
             "duty": "-",
             "customs_reasoning": "-"
@@ -435,6 +438,8 @@ def ask_gigachat(product_data):
 
             "reasoning":
                 str(e),
+
+            "_unavailable": True,
 
             "vat": "-",
 

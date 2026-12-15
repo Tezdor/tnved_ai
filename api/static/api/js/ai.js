@@ -26,7 +26,8 @@ export async function sendToAI(
     answers,
     description,
     visionData,
-    requestId
+    requestId,
+    retryDate
 ) { 
 console.log("REQUEST ID IN AI:", requestId);
 console.log(
@@ -80,7 +81,8 @@ try {
                         visionData,
 
                     answers:
-                        answers
+                        answers,
+                    ...(retryDate ? {retry: true, classification_date: retryDate} : {})
                 })
             }
         );
@@ -133,7 +135,9 @@ try {
 
 
     // Выводим результаты
-    displayResults(data, requestId);
+    displayResults(data, requestId, () => sendToAI(
+        answers, description, visionData, requestId, data.final.classification_date,
+    ));
     const pending = JSON.parse(
         sessionStorage.getItem(pendingAnalysisKey) || "null"
     );

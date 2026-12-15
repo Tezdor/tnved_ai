@@ -4,6 +4,7 @@ import {
     setGeneratedQuestions,
     setImageFromUrl,
     getImageFromUrl,
+    getRequestState,
     setDescription,
     setProductRequestId
 } from "./state.js";
@@ -16,6 +17,7 @@ import {
 
 import { sendToAI } from "./ai.js";
 import { showGuestLimitNotice } from "./guest-limit.js";
+import { clearParsedMarketplace, getParsedMarketplace } from "./marketplaces.js";
 
 function getCsrfToken() {
     const cookie = document.cookie
@@ -30,6 +32,34 @@ function getCsrfToken() {
 let activeRequestId = null;
 let displayedRequestId = null;
 
+export function initYandexImport() {
+    const dialog = document.getElementById("yandexImportDialog");
+    if (!dialog) return;
+
+    const field = document.getElementById("yandexImportText");
+    const description = document.getElementById("description");
+    document.getElementById("openYandexImport").addEventListener("click", () => dialog.showModal());
+    document.getElementById("cancelYandexImport").addEventListener("click", () => dialog.close());
+    document.getElementById("yandexImportForm").addEventListener("submit", event => {
+        event.preventDefault();
+        const text = field.value.trim();
+        if (!text) {
+            field.value = "";
+            field.reportValidity();
+            return;
+        }
+        description.value = text;
+        description.dataset.marketplaceTextImport = "yandex_market";
+        const url = document.getElementById("imageUrl");
+        url.value = "";
+        url.dispatchEvent(new Event("input"));
+        field.value = "";
+        dialog.close();
+    });
+    document.getElementById("imageUrl").addEventListener("input", () => {
+        if (getInputUrl()) delete description.dataset.marketplaceTextImport;
+    });
+}
 
 export function getActiveRequestId() {
     return activeRequestId;
@@ -800,6 +830,7 @@ async function resolveImageSource(
                 requestId
             );
 
+        getRequestState(requestId).marketplaceTnved = data.marketplace_tnved;
 
         if (
             data &&
@@ -830,9 +861,11 @@ async function resolveImageSource(
         }
 
 
-        throw new Error(
-            "Маркетплейс не вернул image_url"
-        );
+        if (getDescription()) {
+            return null;
+        }
+
+        throw new Error("Маркетплейс не вернул фото или описание товара.");
 
     }
 
@@ -853,8 +886,8 @@ export async function generateQuestions(draft = null) {
         ? draft.entries
         : null;
 
-    const existingImageUrl =
-        window.imageFromUrl || null;
+    const parsedMarketplace = getParsedMarketplace(getInputUrl());
+    const existingImageUrl = parsedMarketplace?.imageUrl || null;
 
 
     const requestId =
@@ -900,6 +933,7 @@ export async function generateQuestions(draft = null) {
 
     let description = getDescription();
     let imageSource = null;
+    let marketplaceTextImport = document.getElementById("description")?.dataset.marketplaceTextImport;
 
     if (savedEntries) {
         const saved = new FormData();
@@ -909,6 +943,11 @@ export async function generateQuestions(draft = null) {
         }
 
         description = String(saved.get("description") || "");
+        marketplaceTextImport = saved.get("marketplace_text_import");
+        getRequestState(requestId).marketplaceTnved = {
+            source: saved.get("marketplace_source"),
+            code: saved.get("marketplace_code"),
+        };
         const files = saved.getAll("image");
         const url = saved.get("image_url");
 
@@ -918,6 +957,7 @@ export async function generateQuestions(draft = null) {
             imageSource = {type: "url", url};
         }
     } else {
+        getRequestState(requestId).marketplaceTnved = parsedMarketplace?.tnved;
         try {
             imageSource = await resolveImageSource(requestId);
         } catch (error) {
@@ -984,6 +1024,14 @@ export async function generateQuestions(draft = null) {
         "description",
         description
     );
+
+    const marketplaceTnved = getRequestState(requestId).marketplaceTnved;
+    if (marketplaceTextImport) {
+        formData.append("marketplace_text_import", marketplaceTextImport);
+    } else if (marketplaceTnved?.code) {
+        formData.append("marketplace_source", marketplaceTnved.source);
+        formData.append("marketplace_code", marketplaceTnved.code);
+    }
 
     if (
         imageSource &&
@@ -1118,6 +1166,10 @@ export async function generateQuestions(draft = null) {
 
         }
 
+        if (marketplaceTextImport && typeof data.description === "string") {
+            description = data.description;
+            setDescription(requestId, description);
+        }
         setProductRequestId(requestId, data.request_id);
         if (savedEntries) {
             clearPendingQuestions(draft.id).catch(error => {
@@ -1362,6 +1414,27 @@ export function renderQuestions(
         }
     );
 
+    for (const [index, question] of questions.entries()) {
+        if (!question.show_if) continue;
+
+        const parentIndex = questions.findIndex(item => item.question === question.show_if.question);
+        const options = container.querySelectorAll(`input[name="question_${index}"]`);
+        const wrapper = options[0]?.closest(".mb-4");
+        if (parentIndex < 0 || !wrapper) continue;
+
+        const parentOptions = container.querySelectorAll(`input[name="question_${parentIndex}"]`);
+        const updateVisibility = () => {
+            const selected = Array.from(parentOptions).find(option => option.checked);
+            wrapper.hidden = selected?.value !== question.show_if.answer;
+            options.forEach(option => {
+                option.disabled = wrapper.hidden;
+                if (wrapper.hidden) option.checked = false;
+            });
+        };
+        parentOptions.forEach(option => option.addEventListener("change", updateVisibility));
+        updateVisibility();
+    }
+
 
     const modal =
         document.getElementById(
@@ -1393,6 +1466,7 @@ export function resetProductForm() {
     if (description) {
 
         description.value = "";
+        delete description.dataset.marketplaceTextImport;
 
     }
 
@@ -1434,6 +1508,7 @@ export function resetProductForm() {
 
     window.imageFromUrl =
         null;
+    clearParsedMarketplace();
 
     const previewImages =
         document.getElementById(

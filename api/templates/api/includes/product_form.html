@@ -56,6 +56,19 @@
             placeholder="Например: мужская куртка из синтетического материала..."
         ></textarea>
 
+        <button type="button" class="secondary outline" id="openYandexImport">
+            Импортировать характеристики Яндекс Маркета
+        </button>
+        <dialog id="yandexImportDialog">
+            <article>
+                <form method="dialog" id="yandexImportForm">
+                    <label for="yandexImportText">Вставьте скопированный текст характеристик</label>
+                    <textarea id="yandexImportText" rows="8" required></textarea>
+                    <button type="button" class="secondary" id="cancelYandexImport">Отмена</button>
+                    <button type="submit">Импортировать</button>
+                </form>
+            </article>
+        </dialog>
 
         <!-- Превью всех изображений -->
 

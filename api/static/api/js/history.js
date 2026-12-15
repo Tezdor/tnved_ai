@@ -1,4 +1,6 @@
 import { downloadPDF } from "./pdf.js";
+import { escapeHtml } from "./escape-html.js";
+import { createMarketplaceCodePicker } from "./marketplace-code.js";
 
 document.addEventListener('DOMContentLoaded', loadHistory);
 
@@ -19,38 +21,85 @@ async function loadHistory() {
             card.innerHTML = `
                 <header>
                     <strong>Запрос №${data.length - index}</strong>
-                    <small>${new Date(item.created_at).toLocaleString()}</small>
+                    <small>${escapeHtml(new Date(item.created_at).toLocaleString())}</small>
                 </header>
 
-                <p><strong>Описание:</strong> ${item.description || '-'}</p>
+                <p><strong>Описание:</strong> <span class="result-plain-text">${escapeHtml(item.description || '-')}</span></p>
 
                 <details>
                     <summary>🔎 Результаты моделей</summary>
 
                     ${item.results.map(r => `
                         <div style="margin-top:10px;">
-                            <strong>${r.model}</strong><br>
-                            Код: ${r.tnved_code}<br>
-                            Уверенность: ${r.confidence}<br>
-                            ${r.reasoning}
+                            <strong>${escapeHtml(r.model)}</strong><br>
+                            Код: ${escapeHtml(r.tnved_code)}<br>
+                            Уверенность: ${escapeHtml(r.confidence)}<br>
+                            <span class="result-plain-text">${escapeHtml(r.reasoning || '-')}</span>
                         </div>
                         <hr>
                     `).join('')}
                 </details>
 
                 ${
-                    item.final
+                    item.final?.recommended_code === ""
+                    ? '<footer><strong>Итог</strong><p class="history-final-message"></p></footer>'
+                    : item.final
                     ? `
                     <footer>
                         <strong> Итог:</strong><br>
-                        Код: ${item.final.recommended_code}<br>
-                        Уверенность: ${item.final.confidence}<br>
-                        Поддержка: ${item.final.supported_by.join(', ')}
+                        Код: ${escapeHtml(item.final.recommended_code)}<br>
+                        Уверенность: ${escapeHtml(item.final.confidence)}<br>
+                        Поддержка: ${escapeHtml(item.final.supported_by.join(', '))}
                     </footer>
                     `
                     : ''
                 }
             `;
+
+            const finalMessage = card.querySelector(".history-final-message");
+            const marketplacePicker = createMarketplaceCodePicker(
+                item.marketplace_tnved,
+                item.results.map(result => ({name: result.model, code: result.tnved_code})),
+            );
+            if (marketplacePicker) {
+                card.querySelector("details").after(marketplacePicker);
+            }
+            if (finalMessage) {
+                finalMessage.textContent = item.final.reasoning;
+            }
+
+            if (item.can_retry) {
+                const retryButton = document.createElement("button");
+                retryButton.type = "button";
+                retryButton.textContent = "Повторить анализ";
+                const retryStatus = document.createElement("p");
+                retryStatus.setAttribute("role", "status");
+                retryButton.addEventListener("click", async () => {
+                    retryButton.disabled = true;
+                    retryStatus.textContent = "Анализ выполняется…";
+                    try {
+                        const response = await fetch("/api/analyze-product/", {
+                            method: "POST",
+                            headers: {
+                                "Content-Type": "application/json",
+                                "X-CSRFToken": document.querySelector("#historyCsrf input").value,
+                            },
+                            body: JSON.stringify({request_id: item.id, retry: true}),
+                        });
+                        const result = await response.json();
+                        if (!response.ok) {
+                            retryStatus.textContent = result.error || "Не удалось повторить анализ.";
+                            return;
+                        }
+                        await loadHistory();
+                    } catch {
+                        retryStatus.textContent = "Не удалось повторить анализ. Попробуйте позже.";
+                    } finally {
+                        retryButton.disabled = false;
+                    }
+                });
+                card.append(retryButton, retryStatus);
+            }
 
             const pdfButton = document.createElement("button");
 
@@ -80,6 +129,6 @@ async function loadHistory() {
         });
 
     } catch (err) {
-        container.innerHTML = 'Ошибка загрузки истории: ' + err;
+        container.textContent = 'Ошибка загрузки истории: ' + err;
     }
 }

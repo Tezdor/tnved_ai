@@ -1,3 +1,13 @@
+let parsedMarketplace = null;
+
+export function getParsedMarketplace(url) {
+    return parsedMarketplace?.url === url ? parsedMarketplace : null;
+}
+
+export function clearParsedMarketplace() {
+    parsedMarketplace = null;
+}
+
 function getCsrfToken() {
     const cookie = document.cookie
         .split("; ")
@@ -19,6 +29,8 @@ export function initMarketplace() {
     input.addEventListener(
         "input",
         () => {
+            clearParsedMarketplace();
+            window.imageFromUrl = null;
 
             console.log(
                 "MARKETPLACE: input event"
@@ -111,18 +123,20 @@ export async function fetchProductInfo() {
             );
 
 
+        const data = await response.json();
+
         if (!response.ok) {
 
             throw new Error(
-                `HTTP ${response.status}`
+                data.error || `HTTP ${response.status}`
             );
 
         }
 
 
-        const data =
-            await response.json();
-
+        if (input.value.trim() !== url) {
+            return;
+        }
 
         console.log(
             "Ответ сервера:",
@@ -336,6 +350,7 @@ export async function fetchProductInfo() {
 
         window.imageFromUrl =
             imageUrl;
+        parsedMarketplace = {url, imageUrl, tnved: data.marketplace_tnved};
 
 
         /*

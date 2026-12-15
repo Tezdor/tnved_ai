@@ -457,6 +457,11 @@ dialog::backdrop {background:rgba(0,0,0,0.5);}
 }
 
 
+.result-plain-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
 .models-table .model-details-text {
     margin:8px 0 18px 0;
     padding:14px;
@@ -464,7 +469,6 @@ dialog::backdrop {background:rgba(0,0,0,0.5);}
     background:var(--secondary-background);
     color:var(--page-text);
     line-height:1.6;
-    white-space:normal;
     overflow-wrap:anywhere;
 }
 
@@ -1048,14 +1052,6 @@ button.download-pdf-btn {
 
     .models-table .model-row td:nth-child(4)::before {
         content: "Уверенность";
-    }
-
-    .models-table .model-row td:nth-child(5)::before {
-        content: "НДС";
-    }
-
-    .models-table .model-row td:nth-child(6)::before {
-        content: "Пошлина";
     }
 
     .models-table .model-row-open + .model-details-row {

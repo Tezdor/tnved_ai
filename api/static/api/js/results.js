@@ -6,6 +6,8 @@ import {
 } from "./state.js";
 
 import { downloadPDF } from "./pdf.js";
+import { escapeHtml } from "./escape-html.js";
+import { createMarketplaceCodePicker } from "./marketplace-code.js";
 
 
 function createModelsTable(data) {
@@ -63,10 +65,6 @@ function createModelsTable(data) {
 
                         <th>Уверенность</th>
 
-                        <th>НДС</th>
-
-                        <th>Пошлина</th>
-
                     </tr>
 
                 </thead>
@@ -96,19 +94,11 @@ function createModelsTable(data) {
                                 </td>
 
                                 <td>
-                                    ${item.tnved_code || "-"}
+                                    ${escapeHtml(item.tnved_code || "-")}
                                 </td>
 
                                 <td>
-                                    ${item.confidence ?? 0}%
-                                </td>
-
-                                <td>
-                                    ${item.vat ?? "-"}
-                                </td>
-
-                                <td>
-                                    ${item.duty ?? "-"}
+                                    ${escapeHtml(item.confidence ?? 0)}%
                                 </td>
 
                             </tr>
@@ -119,7 +109,7 @@ function createModelsTable(data) {
                                 style="display: none;"
                             >
 
-                                <td colspan="6">
+                                <td colspan="4">
 
                                     <div class="model-details">
 
@@ -128,7 +118,7 @@ function createModelsTable(data) {
                                                 Категория:
                                             </strong>
 
-                                            ${item.title || "-"}
+                                            ${escapeHtml(item.title || "-")}
                                         </p>
 
                                         <p>
@@ -136,34 +126,8 @@ function createModelsTable(data) {
                                                 Уверенность:
                                             </strong>
 
-                                            ${item.confidence ?? 0}%
+                                            ${escapeHtml(item.confidence ?? 0)}%
                                         </p>
-
-                                        <p>
-                                            <strong>
-                                                Ставка НДС:
-                                            </strong>
-
-                                            ${item.vat ?? "-"}
-                                        </p>
-
-                                        <p>
-                                            <strong>
-                                                Импортная пошлина:
-                                            </strong>
-
-                                            ${item.duty ?? "-"}
-                                        </p>
-
-                                        <p>
-                                            <strong>
-                                                Обоснование НДС и пошлины:
-                                            </strong>
-                                        </p>
-
-                                        <div class="model-details-text">
-                                            ${item.customs_reasoning || "-"}
-                                        </div>
 
                                         <p>
                                             <strong>
@@ -171,9 +135,7 @@ function createModelsTable(data) {
                                             </strong>
                                         </p>
 
-                                        <div class="model-details-text">
-                                            ${item.reasoning || "-"}
-                                        </div>
+                                        <div class="model-details-text result-plain-text">${escapeHtml(item.reasoning || "-")}</div>
 
                                     </div>
 
@@ -191,6 +153,14 @@ function createModelsTable(data) {
 
         </div>
     `;
+
+    const marketplacePicker = createMarketplaceCodePicker(
+        data.marketplace_tnved,
+        models.map(model => ({name: model.name, code: model.data?.tnved_code})),
+    );
+    if (marketplacePicker) {
+        wrapper.querySelector(".models-table-title").after(marketplacePicker);
+    }
 
     const modelRows =
         wrapper.querySelectorAll(
@@ -338,7 +308,8 @@ function getResultTitle(
 
 export function displayResults(
     data,
-    requestId
+    requestId,
+    retryAnalysis
 ) {
 
     console.log(
@@ -436,7 +407,7 @@ export function displayResults(
         <div class="request-header">
 
             <h2>
-                ${resultTitle}
+                ${escapeHtml(resultTitle)}
             </h2>
 
             <button
@@ -466,41 +437,24 @@ export function displayResults(
 
             <p>
                 <strong>Код:</strong>
-                ${data.final?.recommended_code || "-"}
-            </p>
-
-            <p>
-                <strong>НДС:</strong>
-                ${data.final?.vat || "-"}
-            </p>
-
-            <p>
-                <strong>Импортная пошлина:</strong>
-                ${data.final?.duty || "-"}
+                ${escapeHtml(data.final?.recommended_code || "-")}
             </p>
 
             <p>
                 <strong>Уверенность:</strong>
-                ${data.final?.confidence ?? 0}%
+                ${escapeHtml(data.final?.confidence ?? 0)}%
             </p>
 
             <p>
                 <strong>Поддерживается:</strong>
                 ${
-                    (data.final?.supported_by || [])
-                    .join(", ")
-                    || "-"
+                    escapeHtml((data.final?.supported_by || []).join(", ") || "-")
                 }
             </p>
 
             <p>
-                <strong>Обоснование НДС и пошлины:</strong>
-                ${data.final?.customs_reasoning || "-"}
-            </p>
-
-            <p>
                 <strong>Обоснование:</strong>
-                ${data.final?.reasoning || "-"}
+                <span class="result-plain-text">${escapeHtml(data.final?.reasoning || "-")}</span>
             </p>
 
         </div>
@@ -519,6 +473,27 @@ export function displayResults(
 
 
     if (finalCard) {
+
+        if (data.final?.recommended_code === "") {
+            const heading = finalCard.querySelector("h3");
+            const message = document.createElement("p");
+            message.textContent = data.final.reasoning;
+            finalCard.replaceChildren(heading, message);
+            if (retryAnalysis) {
+                const retryButton = document.createElement("button");
+                retryButton.type = "button";
+                retryButton.textContent = "Повторить анализ";
+                retryButton.addEventListener("click", async () => {
+                    retryButton.disabled = true;
+                    try {
+                        await retryAnalysis();
+                    } finally {
+                        retryButton.disabled = false;
+                    }
+                });
+                finalCard.appendChild(retryButton);
+            }
+        }
 
         finalCard.parentNode.insertBefore(
             modelsTable,
@@ -564,9 +539,12 @@ export function displayResults(
 
     block.appendChild(pdfButton);
 
-    container.prepend(
-        block
-    );
+    const previousBlock = container.querySelector(`article[data-request-id="${requestId}"]`);
+    if (previousBlock) {
+        previousBlock.replaceWith(block);
+    } else {
+        container.prepend(block);
+    }
 
     const resultsSection =
         document.getElementById(

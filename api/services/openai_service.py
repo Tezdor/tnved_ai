@@ -2,6 +2,7 @@ import os
 import json
 import base64
 from pathlib import Path
+from .catalog_search import add_catalog_choices
 
 from .llm.client import client
 from django.conf import settings
@@ -334,6 +335,7 @@ def analyze_tnved(product_data):
         purpose=vision_data.get("purpose", ""),
         answers_json=json.dumps(answers, ensure_ascii=False, indent=2)
     )
+    prompt = add_catalog_choices(prompt, product_data)
 
     # ========================================================
     # Формируем сообщение OpenAI

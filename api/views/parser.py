@@ -6,6 +6,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from ..services.parser.product_parser import parse_product_page
+from ..services.parser.playwright_utils import MarketplaceAccessDenied
 
 @api_view(["POST"])
 def parse_product_view(request):
@@ -85,6 +86,11 @@ def parse_product_view(request):
             result
         )
 
+    except MarketplaceAccessDenied:
+        return Response(
+            {"error": "Яндекс Маркет временно ограничил доступ к карточке. Попробуйте позже."},
+            status=503,
+        )
     except Exception as e:
 
         traceback.print_exc()

@@ -1,8 +1,8 @@
 import {
+    getDescription,
     getGeneratedQuestions,
     getVisionData,
-    setConfirmedAnswers,
-    setDescription
+    setConfirmedAnswers
 } from "./state.js";
 
 
@@ -121,16 +121,7 @@ export function submitAnswers() {
         ==========================================
     */
 
-    const descriptionElement =
-        document.getElementById(
-            "description"
-        );
-
-
-    const description =
-        descriptionElement
-            ? descriptionElement.value.trim()
-            : "";
+    const description = getDescription(requestId);
 
 
 
@@ -197,20 +188,6 @@ export function submitAnswers() {
     setConfirmedAnswers(
         requestId,
         answers
-    );
-
-
-
-    /*
-        ==========================================
-        СОХРАНЯЕМ ОПИСАНИЕ
-        ДЛЯ ЭТОГО REQUEST ID
-        ==========================================
-    */
-
-    setDescription(
-        requestId,
-        description
     );
 
 

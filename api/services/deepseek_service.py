@@ -1,10 +1,25 @@
-import os
-import requests
 import json
+import os
+import time
+from pathlib import Path
 
+import httpx
+
+from .catalog_search import add_catalog_choices
 from .llm.json_utils import clean_json
 
-from pathlib import Path
+
+def _post_with_retry(**kwargs):
+    try:
+        response = httpx.post(**kwargs)
+    except httpx.TimeoutException:
+        pass
+    else:
+        if response.status_code != 429:
+            return response
+
+    time.sleep(2)
+    return httpx.post(**kwargs)
 
 
 def ask_deepseek(product_data):
@@ -35,9 +50,11 @@ def ask_deepseek(product_data):
         purpose=vision_data.get("purpose", ""),
         answers_json=json.dumps(answers, ensure_ascii=False, indent=2)
     )
+    prompt = add_catalog_choices(prompt, product_data)
 
-    response = requests.post(
+    response = _post_with_retry(
         url="https://api.proxyapi.ru/v1/chat/completions",
+        timeout=22.0,
 
         headers={
             "Authorization": f"Bearer {os.getenv('PROXYAPI_API_KEY')}",

@@ -1,7 +1,11 @@
 from playwright.sync_api import sync_playwright
 
 
-def get_page(url):
+class MarketplaceAccessDenied(Exception):
+    pass
+
+
+def get_page(url, *, check_access=False):
     """
     Универсальное открытие страницы в Playwright.
     Не содержит никаких селекторов конкретных сайтов.
@@ -41,11 +45,17 @@ def get_page(url):
 
     print("OPEN:", url)
 
-    response = page.goto(
-        url,
-        wait_until="domcontentloaded",
-        timeout=60000,
-    )
+    try:
+        response = page.goto(
+            url,
+            wait_until="domcontentloaded",
+            timeout=60000,
+        )
+        if check_access and response and response.status in (403, 429):
+            raise MarketplaceAccessDenied()
+    except Exception:
+        close_page(p, browser)
+        raise
 
     print("STATUS:", response.status if response else None)
     print("TITLE :", page.title())

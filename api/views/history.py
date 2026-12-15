@@ -24,6 +24,8 @@ def history_view(request):
     for req in requests:
 
         data.append({
+            "marketplace_tnved": req.marketplace_tnved,
+            "can_retry": req.final.recommended_code == "" and req.analysis_retry_data is not None,
 
             "id":
                 req.id,

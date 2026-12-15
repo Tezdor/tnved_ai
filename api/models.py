@@ -12,8 +12,10 @@ class ProductRequest(models.Model):
     description = models.TextField(blank=True, null=True)
     image = models.ImageField(upload_to='products/', blank=True, null=True)
     image_url = models.URLField(blank=True, null=True)
+    marketplace_tnved = models.JSONField(null=True, blank=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     analysis_in_progress = models.BooleanField(default=False)
+    analysis_retry_data = models.JSONField(null=True, blank=True, editable=False)
     analysis_started_at = models.DateTimeField(
         null=True,
         blank=True
