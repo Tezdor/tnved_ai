@@ -86,6 +86,13 @@ class AnalysisRecoveryTests(TestCase):
         self.product.analysis_run_id = uuid.uuid4()
         self.product.save()
 
+    def test_automatic_classification_date_after_december_15(self):
+        with patch("api.services.analysis.catalog.timezone.localdate", return_value=date(2026, 12, 28)):
+            response = self.analyze(classification_date=None)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["final"]["classification_date"], "2026-12-28")
+        self.assertEqual(response.data["final"]["recommended_code"], "0101210000")
+
     def test_new_analysis(self):
         response = self.analyze()
 
@@ -172,7 +179,7 @@ class AnalysisRecoveryTests(TestCase):
         self.assertEqual(self.product.final.recommended_code, "0101210000")
 
     def test_date_beyond_catalog_coverage_is_rejected(self):
-        response = self.analyze("2026-12-16")
+        response = self.analyze("2027-01-01")
 
         self.assertEqual(response.status_code, 400)
         for mocked in self.model_mocks:

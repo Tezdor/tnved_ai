@@ -2,6 +2,8 @@ from datetime import date
 
 from django.test import SimpleTestCase
 
+from api.services.analysis.catalog import check_proposed_code
+
 from api.services.catalog_search import catalog_candidates
 from api.services.garment_details import WEIGHT_QUESTION, WEIGHT_OPTIONS, add_weight_question
 
@@ -37,6 +39,23 @@ class CatalogSearchTests(SimpleTestCase):
     def test_optical_cable_preserves_non_apparel_candidates(self):
         codes = self.codes("Волоконно-оптический кабель связи, волокна с индивидуальными оболочками")
         self.assertIn("8544700000", codes)
+
+    def test_optical_cable_code_changes_on_december_27(self):
+        old_code = "8544700000"
+        new_codes = ("8544700001", "8544700009")
+        before = date(2026, 12, 26)
+        after = date(2026, 12, 27)
+        self.assertEqual(check_proposed_code(old_code, before), (old_code, None))
+        self.assertIsNone(check_proposed_code(old_code, after)[0])
+        for code in new_codes:
+            self.assertIsNone(check_proposed_code(code, before)[0])
+            self.assertEqual(check_proposed_code(code, after), (code, None))
+        candidates = catalog_candidates({
+            "description": "Волоконно-оптический кабель связи, волокна с индивидуальными оболочками",
+        }, after)
+        codes = {candidate["code"] for candidate in candidates}
+        self.assertTrue(set(new_codes).issubset(codes))
+        self.assertNotIn(old_code, codes)
 
     def test_face_toner_prioritizes_skin_care_code_from_description(self):
         codes = self.codes("Артикул Маркета\n102946092513\nБренд\nINDIAN HEART\n"

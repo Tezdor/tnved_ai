@@ -9,7 +9,7 @@ from django.utils import timezone
 
 
 FIRST_DATE = date(2022, 1, 1)
-VERIFIED_THROUGH = date(2026, 12, 15)
+VERIFIED_THROUGH = date(2026, 12, 31)
 CATALOG_PATH = Path(__file__).resolve().parents[2] / "data" / "tnved_periods.csv"
 
 
