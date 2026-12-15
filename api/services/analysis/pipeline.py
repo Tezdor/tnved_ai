@@ -7,6 +7,7 @@ from ..final_decision_service import make_final_decision
 from ..deepseek_service import ask_deepseek
 from ..gigachat_service import ask_gigachat
 from ..openai_service import analyze_tnved
+from ..rate_client import lookup_duty
 from ..utils import normalize_confidence
 from ..yandex_service import ask_yandex_gpt
 
@@ -140,6 +141,9 @@ def run_and_save_analysis(data, claimed_request_id, run_id):
         )
     )
 
+    duty, _ = lookup_duty(final_result.get("recommended_code"))
+    final_result["duty"] = duty
+
     with transaction.atomic():
         saved_request = (
             ProductRequest.objects
@@ -183,7 +187,8 @@ def run_and_save_analysis(data, claimed_request_id, run_id):
             recommended_code=final_result.get("recommended_code"),
             confidence=final_result.get("confidence", 0),
             supported_by=final_result.get("supported_by", []),
-            reasoning=final_result.get("reasoning", "")
+            reasoning=final_result.get("reasoning", ""),
+            duty=duty,
         )
 
     return (
