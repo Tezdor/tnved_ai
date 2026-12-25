@@ -7,6 +7,7 @@ import {
 
 import { downloadPDF } from "./pdf.js";
 import { escapeHtml } from "./escape-html.js";
+import { unitTable } from "./line-units.js";
 import { createMarketplaceCodePicker } from "./marketplace-code.js";
 
 
@@ -160,6 +161,19 @@ function createModelsTable(data) {
     );
     if (marketplacePicker) {
         wrapper.querySelector(".models-table-title").after(marketplacePicker);
+        const heading = document.createElement("th");
+        heading.className = "market-column";
+        const source = data.marketplace_tnved.source === "wildberries" ? "Wildberries" : "Яндекс Маркет";
+        heading.textContent = "Предложено сайтом · " + source;
+        wrapper.querySelector("thead tr").append(heading);
+        const cell = document.createElement("td");
+        cell.className = "market-column";
+        cell.rowSpan = 0;
+        cell.textContent = data.marketplace_tnved.code;
+        wrapper.querySelector(".model-row").append(cell);
+        cell.addEventListener("click", event => event.stopPropagation());
+        marketplacePicker.querySelector(".card-code").textContent =
+            heading.textContent + " — " + cell.textContent;
     }
 
     const modelRows =
@@ -435,6 +449,7 @@ export function displayResults(
                 Итоговая рекомендация
             </h3>
 
+            ${data.final?.classification_date ? `<p><strong>Дата классификации:</strong> ${escapeHtml(data.final.classification_date)}</p>` : ""}
             <p>
                 <strong>Код:</strong>
                 ${escapeHtml(data.final?.recommended_code || "-")}
@@ -463,7 +478,7 @@ export function displayResults(
 
 
     const modelsTable =
-        createModelsTable(data);
+        data.final?.components?.length ? unitTable(data.final) : createModelsTable(data);
 
 
     const finalCard =
@@ -495,6 +510,9 @@ export function displayResults(
             }
         }
 
+        if (data.final?.components?.length && data.final.recommended_code) {
+            finalCard.textContent = "Предварительные коды приведены по узлам. Единого кода для линии нет.";
+        }
         finalCard.parentNode.insertBefore(
             modelsTable,
             finalCard

@@ -1,6 +1,7 @@
 import {
     createRequestState,
     getProductRequestId,
+    getRequestState,
     setConfirmedAnswers,
     setDescription,
     setLatestResults,
@@ -82,7 +83,9 @@ try {
 
                     answers:
                         answers,
-                    ...(retryDate ? {retry: true, classification_date: retryDate} : {})
+                    ...((retryDate || getRequestState(requestId)?.classificationDate)
+                        ? {classification_date: retryDate || getRequestState(requestId).classificationDate} : {}),
+                    ...(retryDate ? {retry: true} : {})
                 })
             }
         );
@@ -115,6 +118,7 @@ try {
         answers,
         description,
         visionData,
+        classificationDate: getRequestState(requestId)?.classificationDate,
         autoResume: true,
     }));
     showGuestLimitNotice();
@@ -199,6 +203,7 @@ export function resumePendingAnalysis() {
 
     const requestId = createRequestState();
     setProductRequestId(requestId, pending.productRequestId);
+    getRequestState(requestId).classificationDate = pending.classificationDate;
     setDescription(requestId, pending.description);
     setVisionData(requestId, pending.visionData);
     setConfirmedAnswers(requestId, pending.answers);

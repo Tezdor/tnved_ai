@@ -26,6 +26,16 @@ from ..services.analysis.pipeline import (
 )
 from ..services.garment_details import add_weight_question
 from ..services.bearing_details import add_bearing_questions
+from ..services.apple_details import apple_questions, merge_apple_questions
+from ..services.analysis.catalog import classification_date
+from ..services.analysis.product_constraints import rule_questions, merge_rule_questions
+from ..services.analysis.coffee_details import questions as coffee_questions, merge_questions as merge_coffee_questions
+from ..services.analysis.categorical_rules import categorical_questions, categorical_facts
+from ..services.analysis.legal_requirements import documentary_questions
+from ..services.analysis.compound_rules import compound_decision
+from ..services.analysis.industrial_rules import industrial_decision, industrial_questions
+from ..services.analysis.complex_product_rules import decision as complex_decision, confirmed_material, merge_required
+from ..services.catalog_search import catalog_candidates
 from ..services.parser.marketplace_code import marketplace_code, parse_yandex_characteristics_text
 
 @api_view(['POST'])
@@ -74,6 +84,11 @@ def generate_questions_view(request):
         marketplace_tnved = marketplace_code(
             request.data.get("marketplace_source"), request.data.get("marketplace_code")
         )
+
+    try:
+        day = classification_date(request.data.get("classification_date") or None)
+    except ValueError as error:
+        return Response({"error": str(error)}, status=400)
 
     image_files = request.FILES.getlist('image')
 
@@ -252,20 +267,40 @@ def generate_questions_view(request):
 
             result = analyze_image_and_generate_questions(
                 image_bytes=images_bytes[0],
-                description=description
+                description=description,
+                day=day,
             )
 
         else:
 
             try:
-                result = {"questions": generate_questions(description)}
+                # Known combinations already have targeted questions. Avoid
+                # asking the same question twice and sending an extra model call.
+                compound = compound_decision(description, [])
+                if (compound is not None and compound[1]) or industrial_decision(description, []) is not None or add_bearing_questions([], description):
+                    result = {"questions": []}
+                else:
+                    result = {"questions": generate_questions(description, day=day)}
             except OpenAIError:
-                if not (add_weight_question([], description) or add_bearing_questions([], description)):
+                if not (add_weight_question([], description) or add_bearing_questions([], description)
+                        or apple_questions(description, [], day) or rule_questions(description, [])
+                        or coffee_questions(description, []) or complex_decision(description, [], day)[1]):
                     raise
                 result = {"questions": []}
 
         questions = add_weight_question(result.get("questions"), description)
-        result["questions"] = add_bearing_questions(questions, description, result)
+        questions = add_bearing_questions(questions, description, result)
+        questions = merge_apple_questions(questions, description, day, result)
+        questions = merge_coffee_questions(questions, description)
+        candidates = catalog_candidates({"description": description, "vision_data": result}, day)
+        questions = merge_rule_questions(questions, description, candidates)
+        complex_codes, complex_questions = complex_decision(description, [], day)
+        categories = categorical_facts(description, [])
+        categories.update(confirmed_material(description, [], day, complex_codes))
+        required = (complex_questions + categorical_questions(candidates, categories, day)
+                    + documentary_questions(candidates, [], description))
+        result["questions"] = industrial_questions(description, merge_required(required, questions))
+        result["classification_date"] = day.isoformat()
 
         if image_warning:
             result["image_warning"] = image_warning

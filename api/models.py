@@ -48,12 +48,14 @@ class ModelResult(models.Model):
 
 
 class FinalResult(models.Model):
+    components = models.JSONField(default=list, blank=True)
     request = models.OneToOneField(
         ProductRequest,
         on_delete=models.CASCADE,
         related_name='final'
     )
 
+    classification_date = models.DateField(null=True, blank=True)
     recommended_code = models.CharField(max_length=50)
     confidence = models.FloatField()
     supported_by = models.JSONField(default=list)

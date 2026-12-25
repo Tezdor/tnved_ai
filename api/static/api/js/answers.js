@@ -92,10 +92,9 @@ export function submitAnswers() {
         generatedQuestions.map(
             (q, index) => {
 
-                const selected =
-                    document.querySelector(
-                        `input[name="question_${index}"]:checked`
-                    );
+                const selected = q.input_type === "number"
+                    ? document.querySelector(`input[name="measurement_${index}"]`)
+                    : document.querySelector(`input[name="question_${index}"]:checked`);
 
 
                 return {

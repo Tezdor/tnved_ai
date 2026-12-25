@@ -1,5 +1,6 @@
 import { downloadPDF } from "./pdf.js";
 import { escapeHtml } from "./escape-html.js";
+import { unitTable } from "./line-units.js";
 import { createMarketplaceCodePicker } from "./marketplace-code.js";
 
 document.addEventListener('DOMContentLoaded', loadHistory);
@@ -47,6 +48,7 @@ async function loadHistory() {
                     ? `
                     <footer>
                         <strong> Итог:</strong><br>
+                        ${item.final.classification_date ? `Дата классификации: ${escapeHtml(item.final.classification_date)}<br>` : ""}
                         Код: ${escapeHtml(item.final.recommended_code)}<br>
                         Уверенность: ${escapeHtml(item.final.confidence)}<br>
                         Поддержка: ${escapeHtml(item.final.supported_by.join(', '))}
@@ -63,6 +65,10 @@ async function loadHistory() {
             );
             if (marketplacePicker) {
                 card.querySelector("details").after(marketplacePicker);
+            }
+            if (item.final?.components?.length) {
+                card.querySelector("details").replaceWith(unitTable(item.final));
+                if (!finalMessage) card.querySelector("footer").remove();
             }
             if (finalMessage) {
                 finalMessage.textContent = item.final.reasoning;

@@ -4,6 +4,8 @@ import re
 
 from .llm.json_utils import clean_json
 from .llm.client import client
+from .analysis.catalog import classification_date
+from .classification_context import classification_context
 
 from django.conf import settings
 from pathlib import Path
@@ -637,7 +639,9 @@ def make_final_decision(
     yandex_result,
     description="",
     answers=None,
-    vision_data=None
+    vision_data=None,
+    day=None,
+    catalog_choices=(),
 ):
 
     answers = answers or []
@@ -701,6 +705,7 @@ def make_final_decision(
         yandex_result_json=json.dumps(yandex_result, ensure_ascii=False, indent=2),
         unique_candidates_json=json.dumps(unique_candidates, ensure_ascii=False, indent=2),
     )
+    prompt += classification_context(day or classification_date(), catalog_choices)
     # ========================================================
     # 3. ВЫЗОВ GPT
     # ========================================================

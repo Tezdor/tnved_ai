@@ -5,6 +5,7 @@ from django.test import TestCase
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from api.models import ProductRequest
+from api.services.analysis.industrial_rules import BALL, BANDS, PURPOSE, REGULAR
 from api.services.bearing_details import (
     HOUSING_OPTIONS, HOUSING_QUESTION, SUBTYPE_OPTIONS, SUBTYPE_QUESTION, TYPE_OPTIONS, TYPE_QUESTION,
 )
@@ -28,11 +29,14 @@ class BearingAnalysisTests(TestCase):
     def test_questions_and_unknown_answers(self, generate):
         response = self.request(generate_questions_view, {"description": DESCRIPTION}, format="multipart")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["questions"], [
+        self.assertIn(BALL, [q["question"] for q in response.data["questions"]])
+        self.assertIn(PURPOSE, [q["question"] for q in response.data["questions"]])
+        self.assertEqual(response.data["questions"][:3], [
             {"question": TYPE_QUESTION, "options": list(TYPE_OPTIONS)},
             {"question": HOUSING_QUESTION, "options": list(HOUSING_OPTIONS)},
             {"question": SUBTYPE_QUESTION, "options": list(SUBTYPE_OPTIONS),
-             "show_if": {"question": TYPE_QUESTION, "answer": TYPE_OPTIONS[1]}},
+             "show_if": {"question": TYPE_QUESTION, "answer": TYPE_OPTIONS[1]},
+             "also_if": {"question": HOUSING_QUESTION, "answer": HOUSING_OPTIONS[1]}},
         ])
         for kind, housing, missing in (
             ("Не знаю", "Не знаю", "какого типа подшипник и поставляется ли он в сборе с корпусом"),
@@ -59,7 +63,9 @@ class BearingAnalysisTests(TestCase):
         response = self.request(analyze_product_view, {
             "request_id": product.pk, "description": DESCRIPTION, "classification_date": "2026-12-13",
             "answers": [{"question": TYPE_QUESTION, "answer": TYPE_OPTIONS[0]},
-                        {"question": HOUSING_QUESTION, "answer": HOUSING_OPTIONS[1]}],
+                        {"question": HOUSING_QUESTION, "answer": HOUSING_OPTIONS[1]},
+                        {"question": BALL, "answer": BANDS[2]},
+                        {"question": PURPOSE, "answer": REGULAR}],
         })
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["final"]["recommended_code"], "8482109008")
@@ -77,6 +83,7 @@ class BearingAnalysisTests(TestCase):
                     "request_id": product.pk, "description": DESCRIPTION, "classification_date": "2026-12-13",
                     "answers": [{"question": TYPE_QUESTION, "answer": TYPE_OPTIONS[1]},
                                 {"question": HOUSING_QUESTION, "answer": HOUSING_OPTIONS[1]},
+                                {"question": PURPOSE, "answer": REGULAR},
                                 {"question": SUBTYPE_QUESTION, "answer": subtype}],
                 })
                 self.assertEqual(response.status_code, 200)

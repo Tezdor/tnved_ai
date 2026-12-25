@@ -5,9 +5,18 @@ from datetime import timedelta
 from ...models import FinalResult, ModelResult, ProductRequest
 from ..final_decision_service import make_final_decision, make_uncertain_result
 from ..catalog_search import catalog_candidates
-from ..bearing_details import TYPE_OPTIONS, bearing_details
+from ..apple_details import apple_questions
+from ..bearing_details import HOUSING_OPTIONS, TYPE_OPTIONS, bearing_details
 from ..garment_details import sweater_is_heavy, sweater_weight_relevant
 from .catalog import check_proposed_code, classification_date, normalize_proposed_code
+from .quantitative_rules import (
+    product_facts, missing_bounds, incompatible_bounds, residual_conflict, shared_missing_features, FEATURES,
+)
+from .product_constraints import rule_selection
+from .coffee_details import questions as coffee_questions
+from .categorical_rules import categorical_facts, categorical_status, categorical_questions, FEATURES as CATEGORY_FEATURES
+from .legal_requirements import document_answers, documentary_status, document_question
+from .complex_product_rules import decision as complex_decision, confirmed_material
 from ..deepseek_service import ask_deepseek
 from ..gigachat_service import ask_gigachat
 from ..openai_service import analyze_tnved
@@ -121,7 +130,7 @@ def release_analysis(request_id, run_id):
 
 
 
-def validate_model_result(result, day, allowed_codes):
+def validate_model_result(result, day, allowed_codes, facts=None, categories=None, documents=None):
     proposed = result.get("tnved_code")
     if proposed in ("", "-", None) and result.get("reasoning"):
         return {
@@ -132,6 +141,28 @@ def validate_model_result(result, day, allowed_codes):
         }
 
     code, error = check_proposed_code(proposed, day)
+    if not error and facts is not None:
+        rejected = incompatible_bounds(code, facts)
+        residual_rejected, residual_missing = residual_conflict(code, facts, day)
+        missing = missing_bounds(code, facts) + residual_missing
+        if residual_rejected:
+            error = f"Код {code} относится к прочим товарам, но подтверждённая характеристика соответствует специальной соседней позиции."
+        elif rejected:
+            error = f"Код {code} противоречит характеристикам товара: " + ", ".join(b.display() for b in rejected)
+        elif missing:
+            error = f"Для кода {code} уточните: " + ", ".join(dict.fromkeys(FEATURES[b.feature].title for b in missing)) + "."
+    if not error and categories is not None:
+        incompatible, missing_category = categorical_status(code, categories, day)
+        if incompatible:
+            error = f"Код {code} противоречит характеристикам товара. {incompatible}"
+        elif missing_category:
+            error = f"Для кода {code} уточните: {CATEGORY_FEATURES[missing_category].question}"
+    if not error and documents is not None:
+        rejected_note, missing_note = documentary_status(code, documents)
+        if rejected_note:
+            error = f"Для кода {code} отсутствует обязательное подтверждение по примечанию {rejected_note}."
+        elif missing_note:
+            error = f"Для кода {code} уточните: {document_question(missing_note, code)}"
     if not error and code not in allowed_codes:
         error = f"Код {code} отсутствует в списке кандидатов для этого товара."
     if error:
@@ -144,7 +175,7 @@ def validate_model_result(result, day, allowed_codes):
     return {**result, "tnved_code": code}
 
 
-def run_and_save_analysis(data, claimed_request_id, run_id, day):
+def _single(data, day):
     description = data.get("description")
     answers = data.get("answers")
     answers = answers if isinstance(answers, list) else []
@@ -157,23 +188,69 @@ def run_and_save_analysis(data, claimed_request_id, run_id, day):
         fields = [label for value, label in zip(
             (kind, housing), ("какого типа подшипник", "поставляется ли он в сборе с корпусом")
         ) if value is None]
-        if kind == TYPE_OPTIONS[1] and subtype is None:
+        if kind == TYPE_OPTIONS[1] and housing != HOUSING_OPTIONS[0] and subtype is None:
             fields.append("какого подтипа роликовый подшипник")
         if fields:
             clarification = f"Уточните, {' и '.join(fields)}."
     elif missing_weight:
         clarification = "Уточните массу одного свитера: меньше 600 г или 600 г и больше."
 
+    missing_apple = apple_questions(description, answers, day, data.get("vision_data"))
+    if missing_apple:
+        clarification = "Уточните необходимые характеристики яблок. " + " ".join(
+            question["question"] for question in missing_apple
+        )
+
+    missing_coffee = coffee_questions(description, answers)
+    if missing_coffee:
+        clarification = "Уточните необходимые характеристики кофе. " + " ".join(
+            question["question"] for question in missing_coffee
+        )
+    complex_codes, required_complex = complex_decision(description, answers, day)
+    if required_complex:
+        clarification = "Уточните необходимые характеристики. " + " ".join(
+            question["question"] for question in required_complex
+        )
+    categories = categorical_facts(description, answers)
+    categories.update(confirmed_material(description, answers, day, complex_codes))
+    documents = document_answers(answers)
+    facts = product_facts(description, answers)
+    _, required = rule_selection(description, facts)
+    if required:
+        clarification = "Уточните необходимые характеристики: " + ", ".join(
+            FEATURES[key].title for key in required
+        ) + "."
+
     choices = [] if clarification else catalog_candidates(data, day)
+    # A missing explicit threshold across the plausible branch must not
+    # be silently resolved through model voting.
+    if choices and not clarification:
+        missing = shared_missing_features(choices, facts)
+        if missing:
+            clarification = "Уточните необходимые характеристики: " + ", ".join(
+                FEATURES[key].title for key in missing
+            ) + "."
+            choices = []
+    if choices and not clarification:
+        missing_categories = categorical_questions(choices, categories, day)
+        if missing_categories:
+            clarification = "Уточните необходимые характеристики. " + " ".join(
+                question["question"] for question in missing_categories
+            )
+            choices = []
     allowed_codes = {candidate["code"] for candidate in choices}
-    model_data = {**data, "catalog_candidates": choices}
+    model_data = {**data, "catalog_candidates": choices, "classification_date": day.isoformat(),
+                  "verified_measurements": {FEATURES[key].title: f"{value:f} {FEATURES[key].unit}"
+                                            for key, value in facts.items()},
+                  "verified_categories": {CATEGORY_FEATURES[key].question: value for key, value in categories.items()},
+                  "documentary_answers": documents}
     if choices:
         responses = run_models(model_data)
     else:
         responses = tuple({"reasoning": clarification or "В справочнике не найдено подходящих кандидатов."}
                           for _ in range(4))
     model_results = tuple(
-        validate_model_result(result, day, allowed_codes) for result in responses
+        validate_model_result(result, day, allowed_codes, facts, categories, documents) for result in responses
     )
     openai_result, deepseek_result, gigachat_result, yandex_result = model_results
 
@@ -184,6 +261,8 @@ def run_and_save_analysis(data, claimed_request_id, run_id, day):
             description=data.get("description", ""),
             answers=data.get("answers", []),
             vision_data=data.get("vision_data") or {},
+            day=day,
+            catalog_choices=[row for row in choices if row["code"] in active_candidates],
         )
         recommendation = final_result.get("recommended_code")
         if recommendation != "Уточнить":
@@ -200,8 +279,13 @@ def run_and_save_analysis(data, claimed_request_id, run_id, day):
         final_result = make_uncertain_result("Модели временно недоступны. Попробуйте позже")
         final_result["recommended_code"] = ""
     else:
+        details = list(dict.fromkeys(
+            result["reasoning"] for result in model_results
+            if result.get("reasoning", "").startswith("Для кода ")
+        ))
         final_result = make_uncertain_result(
             f"Ни один предложенный моделью код не подтверждён на {day:%d.%m.%Y}."
+            + (" " + " ".join(details) if details else "")
         )
     final_result["classification_date"] = day.isoformat()
     final_result["catalog_candidates"] = choices
@@ -213,6 +297,20 @@ def run_and_save_analysis(data, claimed_request_id, run_id, day):
             )
         )
     )
+
+    return (*model_results, final_result)
+
+
+def run_and_save_analysis(data, claimed_request_id, run_id, day):
+    from . import line_units
+    description = data.get("description")
+    answers = data.get("answers") if isinstance(data.get("answers"), list) else []
+    units = line_units.detect(description)
+    if units and line_units.response(answers, line_units.confirmation(units)) == line_units.YES:
+        result = line_units.analyze(units, answers, day, run_models, validate_model_result)
+    else:
+        result = _single(data, day)
+    openai_result, deepseek_result, gigachat_result, yandex_result, final_result = result
 
     with transaction.atomic():
         saved_request = (
@@ -252,6 +350,8 @@ def run_and_save_analysis(data, claimed_request_id, run_id, day):
             )
 
         final_fields = {
+            "components": final_result.get("components", []),
+            "classification_date": day,
             "recommended_code": final_result["recommended_code"],
             "confidence": final_result["confidence"],
             "supported_by": final_result.get("supported_by", []),

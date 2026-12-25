@@ -16,6 +16,7 @@ import {
 } from "./pending-questions.js";
 
 import { sendToAI } from "./ai.js";
+import { escapeHtml } from "./escape-html.js";
 import { showGuestLimitNotice } from "./guest-limit.js";
 import { clearParsedMarketplace, getParsedMarketplace } from "./marketplaces.js";
 
@@ -934,6 +935,7 @@ export async function generateQuestions(draft = null) {
     let description = getDescription();
     let imageSource = null;
     let marketplaceTextImport = document.getElementById("description")?.dataset.marketplaceTextImport;
+    let classificationDate = document.getElementById("classificationDate")?.value;
 
     if (savedEntries) {
         const saved = new FormData();
@@ -944,6 +946,7 @@ export async function generateQuestions(draft = null) {
 
         description = String(saved.get("description") || "");
         marketplaceTextImport = saved.get("marketplace_text_import");
+        classificationDate = saved.get("classification_date");
         getRequestState(requestId).marketplaceTnved = {
             source: saved.get("marketplace_source"),
             code: saved.get("marketplace_code"),
@@ -1024,6 +1027,10 @@ export async function generateQuestions(draft = null) {
         "description",
         description
     );
+
+    if (classificationDate) {
+        formData.append("classification_date", classificationDate);
+    }
 
     const marketplaceTnved = getRequestState(requestId).marketplaceTnved;
     if (marketplaceTextImport) {
@@ -1171,6 +1178,7 @@ export async function generateQuestions(draft = null) {
             setDescription(requestId, description);
         }
         setProductRequestId(requestId, data.request_id);
+        getRequestState(requestId).classificationDate = data.classification_date;
         if (savedEntries) {
             clearPendingQuestions(draft.id).catch(error => {
                 console.error("Не удалось удалить черновик:", error);
@@ -1363,12 +1371,16 @@ export function renderQuestions(
                 <div class="mb-4">
 
                     <h5>
-                        ${q.question}
+                        ${escapeHtml(q.question)}
                     </h5>
                 `;
 
 
-            if (
+            if (q.input_type === "number") {
+                html += `<input type="text" inputmode="decimal"
+                    name="measurement_${index}" aria-label="${escapeHtml(q.question)}"
+                    placeholder="${escapeHtml(q.unit || "")}" autocomplete="off">`;
+            } else if (
                 q.options &&
                 q.options.length
             ) {
@@ -1384,13 +1396,13 @@ export function renderQuestions(
                                     class="form-check-input"
                                     type="radio"
                                     name="question_${index}"
-                                    value="${option}"
+                                    value="${escapeHtml(option)}"
                                 >
 
                                 <label
                                     class="form-check-label"
                                 >
-                                    ${option}
+                                    ${escapeHtml(option)}
                                 </label>
 
                             </div>
@@ -1414,27 +1426,34 @@ export function renderQuestions(
         }
     );
 
+    // Parents precede their dependents. Recalculate descendants when
+    // a selection is cleared by hiding its parent.
+    const conditional = [];
     for (const [index, question] of questions.entries()) {
-        if (!question.show_if) continue;
-
-        const parentIndex = questions.findIndex(item => item.question === question.show_if.question);
+        const conditions = [question.show_if, question.also_if].filter(Boolean);
+        if (!conditions.length) continue;
         const options = container.querySelectorAll(`input[name="question_${index}"]`);
         const wrapper = options[0]?.closest(".mb-4");
-        if (parentIndex < 0 || !wrapper) continue;
-
-        const parentOptions = container.querySelectorAll(`input[name="question_${parentIndex}"]`);
-        const updateVisibility = () => {
-            const selected = Array.from(parentOptions).find(option => option.checked);
-            wrapper.hidden = selected?.value !== question.show_if.answer;
+        if (!wrapper) continue;
+        const parents = conditions.map(condition => ({
+            index: questions.findIndex(item => item.question === condition.question),
+            value: condition.answer,
+        }));
+        conditional.push(() => {
+            wrapper.hidden = !parents.every(parent =>
+                container.querySelector(`input[name="question_${parent.index}"]:checked`)?.value === parent.value
+            );
             options.forEach(option => {
                 option.disabled = wrapper.hidden;
                 if (wrapper.hidden) option.checked = false;
             });
-        };
-        parentOptions.forEach(option => option.addEventListener("change", updateVisibility));
-        updateVisibility();
+        });
     }
-
+    const updateVisibility = () => conditional.forEach(update => update());
+    container.querySelectorAll('input[type="radio"]').forEach(option =>
+        option.addEventListener("change", updateVisibility)
+    );
+    updateVisibility();
 
     const modal =
         document.getElementById(
@@ -1469,6 +1488,9 @@ export function resetProductForm() {
         delete description.dataset.marketplaceTextImport;
 
     }
+
+    const classificationDateInput = document.getElementById("classificationDate");
+    if (classificationDateInput) classificationDateInput.value = "";
 
     const imageUrl =
         document.getElementById(

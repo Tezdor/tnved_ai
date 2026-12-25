@@ -34,6 +34,7 @@ export function createMarketplaceCodePicker(marketplace, models) {
     });
     field.append(select, selectedCode);
     const picker = document.createElement("div");
+    cardCode.className = "card-code";
     picker.append(cardCode, field);
     return picker;
 }

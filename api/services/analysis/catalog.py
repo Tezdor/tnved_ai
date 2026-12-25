@@ -6,6 +6,9 @@ from functools import lru_cache
 from pathlib import Path
 
 from django.utils import timezone
+from zoneinfo import ZoneInfo
+
+from .seasonal import in_season
 
 
 FIRST_DATE = date(2022, 1, 1)
@@ -15,7 +18,7 @@ CATALOG_PATH = Path(__file__).resolve().parents[2] / "data" / "tnved_periods.csv
 
 def classification_date(value=None):
     if value is None:
-        day = timezone.localdate()
+        day = timezone.localdate(timezone=ZoneInfo("Europe/Moscow"))
     else:
         if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
             raise ValueError("Передайте дату классификации в формате ГГГГ-ММ-ДД.")
@@ -63,5 +66,8 @@ def check_proposed_code(value, day):
         return None, f"Код {code} отсутствует в справочнике ТН ВЭД."
     if not any(start <= day and (end is None or day <= end) for start, end in periods):
         return None, f"Код {code} не действует на {day:%d.%m.%Y}."
+
+    if not in_season(code, day):
+        return None, f"Код {code} не применим в сезон на {day:%d.%m.%Y}."
 
     return code, None

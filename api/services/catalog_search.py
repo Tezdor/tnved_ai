@@ -6,7 +6,16 @@ from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 
-from .analysis.catalog import catalog_periods
+from .analysis.catalog import catalog_periods, classification_date
+from .analysis.seasonal import in_season
+from .analysis.quantitative_rules import product_facts, incompatible_bounds, residual_conflict
+from .analysis.product_constraints import rule_selection
+from .analysis.coffee_details import allowed_codes as coffee_codes
+from .analysis.categorical_rules import categorical_facts, categorical_status
+from .analysis.legal_requirements import document_answers, documentary_status
+from .analysis.complex_product_rules import decision as complex_decision, confirmed_material
+from .apple_details import apple_allowed_codes, apple_details, STATE, STATES
+from .classification_context import classification_context
 from .bearing_details import bearing_code_prefix, bearing_details
 from .garment_details import garment_heading, sweater_is_heavy, sweater_weight_relevant
 
@@ -107,11 +116,59 @@ def catalog_candidates(data, day):
     ))
     rows, frequencies = search_index()
     periods = catalog_periods()
+    apple_codes = apple_allowed_codes(description, answers, day, vision)
+    apple = apple_details(description, answers, vision)
+    processed_apple = apple is not None and apple.get(STATE) in STATES[1:-1]
+    # Explicitly fresh produce should be compared inside the corresponding
+    # fresh-product branch, rather than against prepared or frozen products.
+    fresh_prefix = None
+    product_text = str(description or "").casefold().replace("ё", "е")
+    if re.search(r"^\s*(?:свеж|охлажден)\w*\s+", product_text) and not re.search(
+        r"\b(?:заморож|сушен|консерв|марин|сок|пюре|смесь|салат|соус|паста|суп|начинк)\w*", product_text
+    ):
+        for pattern, prefix in (
+            (r"\b(?:томат|помидор)\w*", "0702"),
+            (r"\bогур\w*", "07070005"),
+            (r"\bкорнишон\w*", "0707009000"),
+            (r"\b(?:сладк\w*\s+перец|перец\s+сладк\w*|болгарск\w*\s+перец)\b", "0709601"),
+            (r"\bкартофел\w*", "0701"),
+            (r"\bгруш\w*", "080830"),
+        ):
+            if re.search(pattern, product_text):
+                if fresh_prefix:
+                    fresh_prefix = None
+                    break
+                fresh_prefix = prefix
+    facts = product_facts(description, answers)
+    selected, _ = rule_selection(description, facts)
+    coffee = coffee_codes(description, answers)
+    if coffee is not None:
+        selected = coffee
+    complex_codes, _ = complex_decision(description, answers, day)
+    if complex_codes is not None:
+        selected = complex_codes
+    categories = categorical_facts(description, answers)
+    categories.update(confirmed_material(description, answers, day, complex_codes))
+    documents = document_answers(answers)
     ranked = []
     for code, name, terms, leaf_terms in rows:
+        if not in_season(code, day) or incompatible_bounds(code, facts) or residual_conflict(code, facts, day)[0]:
+            continue
+        if categorical_status(code, categories, day)[0] or documentary_status(code, documents)[0]:
+            continue
+        if isinstance(selected, str) and not code.startswith(selected):
+            continue
+        if isinstance(selected, set) and code not in selected:
+            continue
+        if apple_codes is not None and code not in apple_codes:
+            continue
+        if processed_apple and code.startswith("080810"):
+            continue
+        if fresh_prefix and not code.startswith(fresh_prefix):
+            continue
         if bearing_prefix and not code.startswith(bearing_prefix):
             continue
-        if (chapter and not code.startswith(chapter)) or (heading and not code.startswith(heading)):
+        if complex_codes is None and ((chapter and not code.startswith(chapter)) or (heading and not code.startswith(heading))):
             continue
         if code.startswith("6110"):
             requires_weight = bool(re.search(r"600\s*г\s+или\s+более", name))
@@ -121,7 +178,7 @@ def catalog_candidates(data, day):
                 continue
         overlap = query & terms
         toner_candidate = bool(facial_toner and code.startswith("330499"))
-        if not (overlap or toner_candidate or bearing_prefix) or not any(start <= day and (end is None or day <= end)
+        if not (overlap or toner_candidate or bearing_prefix or apple_codes or fresh_prefix or selected) or not any(start <= day and (end is None or day <= end)
                                   for start, end in periods.get(code, ())):
             continue
         score = sum(math.log1p(len(rows) / frequencies[term])
@@ -132,6 +189,16 @@ def catalog_candidates(data, day):
 
 def add_catalog_choices(prompt, product_data):
     choices = product_data.get("catalog_candidates")
+    day = classification_date(product_data.get("classification_date"))
+    prompt += classification_context(day, choices or [])
+    if product_data.get("verified_measurements"):
+        prompt += "\nПодтверждённые числовые характеристики (в приведённых единицах): " + json.dumps(
+            product_data["verified_measurements"], ensure_ascii=False
+        )
+    for key, title in (("verified_categories", "Подтверждённые категориальные признаки"),
+                       ("documentary_answers", "Ответы о юридически необходимых подтверждениях")):
+        if product_data.get(key):
+            prompt += "\n" + title + ": " + json.dumps(product_data[key], ensure_ascii=False)
     if choices is None:
         return prompt
     return (

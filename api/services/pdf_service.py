@@ -183,6 +183,7 @@ def generate_pdf(results):
     elements.append(Spacer(1, 15))
 
     final_fields = [
+        ("Дата классификации", final.get("classification_date")),
         ("Код ТН ВЭД", final.get("recommended_code")),
         ("Уверенность, %", final.get("confidence")),
         ("Поддерживается моделями", supported_by),
@@ -198,6 +199,19 @@ def generate_pdf(results):
         )
         elements.append(Spacer(1, 10))
 
+    if isinstance(final.get("components"), list) and final["components"]:
+        elements = elements[:2]
+        elements.append(Paragraph("Оценка по узлам · " + pdf_text(final.get("classification_date")), style))
+        for unit in final["components"]:
+            if not isinstance(unit, dict) or not isinstance(unit.get("models"), dict):
+                continue
+            elements.append(CondPageBreak(100))
+            elements.append(Spacer(1, 15))
+            elements.append(Paragraph("<b>" + pdf_text(unit.get("name")) + " — " + pdf_text(unit.get("code")) + "</b>", style))
+            for key, label in (("openai", "OpenAI"), ("deepseek", "DeepSeek"), ("gigachat", "GigaChat"), ("yandex", "Яндекс")):
+                if key in unit["models"]:
+                    elements.append(Paragraph(label + " · " + pdf_text(unit["models"][key]), style))
+            elements.append(Paragraph(pdf_text(unit.get("reasoning")), style))
     doc.build(elements)
 
     pdf_buffer.seek(0)

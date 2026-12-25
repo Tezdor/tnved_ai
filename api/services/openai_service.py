@@ -3,6 +3,7 @@ import json
 import base64
 from pathlib import Path
 from .catalog_search import add_catalog_choices
+from .classification_context import question_context
 
 from .llm.client import client
 from django.conf import settings
@@ -183,12 +184,13 @@ def get_preview_path(vision_data):
 # Генерация вопросов
 # ============================================================
 
-def generate_questions(product_description):
+def generate_questions(product_description, day=None):
 
     prompt_path = Path(__file__).with_name("prompts") / "openai_questions.txt"
     prompt = prompt_path.read_text(encoding="utf-8").format(
         product_description=product_description
     )
+    prompt += question_context(product_description, day)
 
 
     response = client.chat.completions.create(

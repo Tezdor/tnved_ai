@@ -72,6 +72,8 @@ def history_view(request):
                 {
                     "recommended_code":
                         req.final.recommended_code,
+                    "classification_date": req.final.classification_date,
+                    "components": req.final.components,
 
                     "confidence":
                         req.final.confidence,

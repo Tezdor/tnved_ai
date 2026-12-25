@@ -19,7 +19,7 @@ def bearing_details(description, answers, vision=None):
     vision = vision if isinstance(vision, dict) else {}
     text = " ".join(str(value or "").casefold() for value in (description, vision.get("detected_product")))
     if not re.search(r"\bподшипник\w*\b", text) or re.search(
-        r"\bкорпус\w*\s+(?:для\s+)?подшипник\w*|\bкомплект\w*\s+подшипник\w*", text
+        r"\bкорпус\w*\s+(?:для\s+)?(?:(?:шарикового|роликового) )?подшипник\w*|\bкомплект\w*\s+подшипник\w*", text
     ):
         return None
 
@@ -68,7 +68,7 @@ def add_bearing_questions(questions, description, vision=None):
         for value, question, options in zip((kind, housing), (TYPE_QUESTION, HOUSING_QUESTION), (TYPE_OPTIONS, HOUSING_OPTIONS))
         if value is None
     ]
-    if kind in (None, TYPE_OPTIONS[1]) and subtype is None:
+    if kind in (None, TYPE_OPTIONS[1]) and housing != HOUSING_OPTIONS[0] and subtype is None:
         question = {"question": SUBTYPE_QUESTION, "options": list(SUBTYPE_OPTIONS)}
         if kind is None:
             question["show_if"] = {"question": TYPE_QUESTION, "answer": TYPE_OPTIONS[1]}

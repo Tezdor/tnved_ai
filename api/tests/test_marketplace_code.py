@@ -32,7 +32,8 @@ class MarketplaceCodeTests(TestCase):
         self.assertIn("INDIAN HEART", product.description)
         self.assertIn("2039184614602", product.description)
         self.assertNotIn("3304990000", product.description)
-        generate.assert_called_once_with(product.description)
+        self.assertEqual(generate.call_args.args, (product.description,))
+        self.assertIn("day", generate.call_args.kwargs)
 
     def test_reads_labeled_characteristic_from_both_marketplaces(self):
         for source, label in (("wildberries", "ТН ВЭД"), ("yandex_market", "Код ТН ВЭД ЕАЭС:")):

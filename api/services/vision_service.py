@@ -4,6 +4,7 @@ import base64
 import imghdr
 
 from .llm.client import client
+from .classification_context import question_context
 
 from django.conf import settings
 
@@ -68,7 +69,8 @@ def build_image_content_from_bytes(image_bytes):
 
 def analyze_image_and_generate_questions(
     image_bytes=None,
-    description=""
+    description="",
+    day=None,
 ):
 
     if not image_bytes:
@@ -96,6 +98,7 @@ def analyze_image_and_generate_questions(
     prompt = prompt_path.read_text(encoding="utf-8").format(
         description=description
     )
+    prompt += question_context(description, day)
 
     # ========================================================
     # OPENAI

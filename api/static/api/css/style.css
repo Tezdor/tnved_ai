@@ -1065,3 +1065,22 @@ button.download-pdf-btn {
         overflow-wrap: anywhere;
     }
 }
+
+.models-table .market-column {vertical-align:middle; text-align:center; width:24%;}
+.unit-table td, .unit-table th {padding:.45rem; overflow-wrap:anywhere;}
+.unit-table td:last-child:not([colspan]) {font-weight:bold;}
+.unit-table td[colspan] {font-size:.92em; padding-bottom:1rem;}
+@media (min-width:768px) {
+    .models-table-wrapper .card-code {display:none;}
+}
+@media (max-width:767px) {
+    .models-table .model-row .market-column {display:none !important;}
+}
+@media (max-width:1050px) {
+    .unit-table thead {display:none;}
+    .unit-table, .unit-table tbody, .unit-table tr {display:block;}
+    .unit-table td {display:flex; justify-content:space-between; gap:.3rem; padding:.25rem;}
+    .unit-table td[data-label]::before {content:attr(data-label);}
+    .unit-table td:first-child:not([colspan]) {display:block; font-weight:bold; margin-top:.8rem;}
+    .unit-table td:first-child::before {display:none;}
+}
